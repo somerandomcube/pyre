@@ -15,8 +15,8 @@ Serve the folder with any static server (CubeLab's `serve.py` on 5173 already do
   Move grading: a sober worker searches every position (~0.7 s, then ~0.3 s with the best move excluded via
   `opts.exclude`) and grades each move by lost winning chances (Brilliant, Great, Best, Excellent, Good, Book,
   Forced, Inaccuracy, Mistake, Miss, Blunder), with a game review and lichess-formula accuracy.
-  Sacrifices (1.5 pawns or more offered) get a flame. Free board tab: drag any piece anywhere, trays to drag new
-  pieces in, side to move, castling, Best move (arrow) / Move / Back, rotate, kings only, FEN load/copy,
+  Sacrifices (1.5 pawns or more offered) get a flame. Free board tab: tap a piece to see its legal moves and play one from its dots (castling,
+  en passant, promotion; the turn passes), drag any piece anywhere else, trays to drag new pieces in, side to move, castling, Best move (arrow) / Move / Back, rotate, kings only, FEN load/copy,
   screenshot import, "Play this position against Pyre".
 - `pieces.js` — Pyre's own piece set (original SVG drawings, shading from two gradients; colours from the page CSS).
 - `vision.js` — screenshot reader (`window.PyreVision`). `recognize(img)` finds the board from the checkerboard's

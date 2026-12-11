@@ -266,7 +266,7 @@ input[type=checkbox]{width:19px;height:19px;accent-color:var(--saf);margin:0}
       </ul>
     </div>
     <div class="pane" id="tabFree" role="tabpanel" aria-labelledby="tabFreeBtn" hidden>
-      <p class="small" style="margin:0">Drag any piece anywhere. Drag new pieces in from the strips above and below the board, or tap one and then tap squares. Drag a piece off the board to take it away.</p>
+      <p class="small" style="margin:0">Tap a piece to see its legal moves, then tap or drop on a dot to play one (the turn passes; Back takes it back). Drag a piece anywhere else to just put it there, or off the board to take it away. Drag new pieces in from the trays, or tap one and then tap squares.</p>
       <div class="seg2" role="group" aria-label="Side to move"><button id="goW" aria-pressed="true">White to move</button><button id="goB" aria-pressed="false">Black to move</button></div>
       <div class="fact"><button class="go" id="best">▶ Best move</button><button id="back">← Back</button><button id="moveIt">Move →</button></div>
       <label class="row small">Engine <select id="freeLevel"></select></label>
@@ -322,7 +322,7 @@ input[type=checkbox]{width:19px;height:19px;accent-color:var(--saf);margin:0}
     <div>
       <h2>Free board and screenshots</h2>
       <ul>
-        <li>The Free board ignores the rules while you set up: any piece, any square. Best move asks the engine you pick for the side to move; Move plays it and Back takes it back.</li>
+        <li>The Free board ignores the rules while you set up: any piece, any square. Tap a piece to see its legal moves, and play one from its dots. Best move asks the engine you pick for the side to move; Move plays it and Back takes it back.</li>
         <li>The screenshot reader finds the board from its grid lines and reads each square. It knows the default pieces of lichess and chess.com, and Pyre's own, best: on 13 test screenshots it got 828 of 832 squares right (some of those pictures were also used to build what it knows). Other piece sets are guessed from their shapes, so check them; fixes you make are remembered in this browser.</li>
         <li>Pictures never leave your device.</li>
       </ul>
@@ -418,7 +418,7 @@ function newFree(fen, flip) {
   let t;
   try { t = new P.Position(fen || P.START_FEN); } catch (e) { t = new P.Position(); }
   return { b: Int8Array.from(t.b), side: t.side, cast: { K: !!(t.castle & 1), Q: !!(t.castle & 2), k: !!(t.castle & 4), q: !!(t.castle & 8) },
-    flip: !!flip, back: [], best: null, think: null, busy: false, job: 0, msg: '', err: '', tool: 0, mover: 'pyre', last: null,
+    ep: t.ep >= 0 ? P.sqName(t.ep) : '', flip: !!flip, back: [], best: null, think: null, busy: false, job: 0, msg: '', err: '', tool: 0, mover: 'pyre', last: null,
     img: null, url: null, res: null, resOk: false, imgFlip: false, box: null, whole: false, k: 1, view: null, d0: null, drawing: null, edited: false };
 }
 const S = { tab: 'play', pos: new P.Position(), start: P.START_FEN, hist: [], pyre: BLACK, level: 'hot', time: 3000, flip: false,
@@ -518,7 +518,10 @@ const board = $('board');
 function render() {
   const free = S.tab === 'free', f = S.free;
   let b, flip, last = null, chk = -1, pos = null, rec = null;
-  if (free) { b = f.b; flip = f.flip; last = f.last; }
+  if (free) {
+    b = f.b; flip = f.flip; last = f.last;
+    if (!boardProblem(b) && !sideProblem(f.side)) { const t = new P.Position(freeFen()); if (t.inCheck()) chk = t.kSq[t.side]; }
+  }
   else {
     const v = viewIndex();
     pos = v === S.hist.length ? S.pos : new P.Position(v ? S.hist[v - 1].fen : S.start);
@@ -535,9 +538,9 @@ function render() {
     let c = 'sq ' + ((r + fl) % 2 ? 'l' : 'd');
     if (last && (sq === last.from || sq === last.to)) c += ' last';
     if (!free && S.premove && S.view === null && (sq === S.premove.from || sq === S.premove.to)) c += ' pre';
-    if (!free && sq === S.sel) c += ' sel';
+    if (sq === S.sel) c += ' sel';
     if (sq === chk) c += ' chk';
-    if (!free && S.tg.has(sq)) c += ' tgt' + (S.tg.get(sq) ? ' cap' : '');
+    if (S.tg.has(sq)) c += ' tgt' + (S.tg.get(sq) ? ' cap' : '');
     let extra = '';
     if (rec && last && sq === last.to) {
       if (rec.cls) extra += `<span class="badge${popNow && !reduce ? ' pop' : ''}" title="${CLS[rec.cls].name}">${badgeSvg(rec.cls)}</span>`;
@@ -919,27 +922,36 @@ function legalTargets(from) {
   for (const m of S.legal) if ((m & 127) === from) t.set((m >> 7) & 127, !!((m >> 17) & 1));
   return t;
 }
-/* Premoves follow how the piece moves, ignoring what is in the way: the position will change first. */
-function preTargets(b, from) {
+/* Premoves follow how the piece moves, ignoring what is in the way: the position will change first.
+   With block, pieces do block and own pieces can't be taken (the free board, before its position is legal). */
+function preTargets(b, from, block) {
   const p = b[from], t = p & 7, c = p & 8, out = new Map();
-  const add = sq => { if (!(sq & 0x88) && sq !== from) out.set(sq, !!b[sq] && (b[sq] & 8) !== c); };
-  const rays = (dirs, slide) => { for (const d of dirs) { let s = from + d; while (!(s & 0x88)) { add(s); if (!slide) break; s += d; } } };
+  const enemy = sq => !!b[sq] && (b[sq] & 8) !== c;
+  const add = sq => { if (!(sq & 0x88) && sq !== from && !(block && b[sq] && !enemy(sq))) out.set(sq, enemy(sq)); };
+  const rays = (dirs, slide) => { for (const d of dirs) { let s = from + d; while (!(s & 0x88)) { add(s); if (!slide || (block && b[s])) break; s += d; } } };
   if (t === 2) rays([33, 31, 18, 14, -33, -31, -18, -14], false);
   if (t === 3 || t === 5) rays([17, 15, -17, -15], true);
   if (t === 4 || t === 5) rays([16, -16, 1, -1], true);
-  if (t === 6) { rays([17, 15, -17, -15, 16, -16, 1, -1], false); if (from === (c ? 116 : 4)) { add(from + 2); add(from - 2); } }
-  if (t === 1) { const fw = c ? -16 : 16; add(from + fw); if ((from >> 4) === (c ? 6 : 1)) add(from + 2 * fw); add(from + fw + 1); add(from + fw - 1); }
+  if (t === 6) { rays([17, 15, -17, -15, 16, -16, 1, -1], false); if (!block && from === (c ? 116 : 4)) { add(from + 2); add(from - 2); } }
+  if (t === 1) {
+    const fw = c ? -16 : 16, one = from + fw, two = from + 2 * fw, home = (from >> 4) === (c ? 6 : 1);
+    if (!block) { add(one); if (home) add(two); add(one + 1); add(one - 1); }
+    else {
+      if (!(one & 0x88) && !b[one]) { add(one); if (home && !b[two]) add(two); }
+      for (const s of [one + 1, one - 1]) if (!(s & 0x88) && enemy(s)) add(s);
+    }
+  }
   return out;
 }
 function tryMove(from, to, anim) {
   const cands = S.legal.filter(m => (m & 127) === from && ((m >> 7) & 127) === to);
   if (!cands.length) { sound('illegal'); return false; }
   if (cands.length === 1) { play(cands[0], { by: 'you', anim }); return true; }
-  promoPick(cands, to);
+  promoPick(cands, to, S.pos.side, S.flip, m => play(m, { by: 'you' }));
   return true;
 }
-function promoPick(cands, to) {
-  const side = S.pos.side, fl = to & 7, col = S.flip ? 7 - fl : fl, atTop = S.flip ? (to >> 4) === 0 : (to >> 4) === 7;
+function promoPick(cands, to, side, flip, pick) {
+  const fl = to & 7, col = flip ? 7 - fl : fl, atTop = flip ? (to >> 4) === 0 : (to >> 4) === 7;
   const btns = [5, 2, 4, 3].map(t => `<button data-t="${t}" aria-label="Promote to ${NAMES[t]}">${svg(t | side)}</button>`);
   const x = '<button class="x" data-t="0" aria-label="Cancel promotion">✕</button>';
   $('promo').innerHTML = `<div class="pcol ${atTop ? 'down' : 'up'}" style="left:${col * 12.5}%">${atTop ? btns.join('') + x : x + btns.reverse().join('')}</div>`;
@@ -949,7 +961,7 @@ function promoPick(cands, to) {
     const bt = e.target.closest('button');
     $('promo').hidden = true;
     const t = bt ? +bt.dataset.t : 0;
-    if (t) play(cands.find(m => ((m >> 14) & 7) === t), { by: 'you' }); else render();
+    if (t) pick(cands.find(m => ((m >> 14) & 7) === t)); else render();
   };
   const first = $('promo').querySelector('button[data-t="5"]'); if (first) first.focus();
 }
@@ -987,13 +999,13 @@ board.addEventListener('pointerdown', e => {
   const sq = +el.dataset.sq;
   if (e.button === 2) {
     e.preventDefault();
-    if (S.tab === 'play' && (S.premove || S.sel >= 0)) { S.premove = null; S.sel = -1; S.tg = new Map(); render(); return; }
+    if ((S.tab === 'play' && S.premove) || S.sel >= 0) { S.premove = null; S.sel = -1; S.tg = new Map(); render(); return; }
     S.rdrag = { from: sq, id: e.pointerId, mod: modColor(e) };
     return;
   }
   if (e.button !== 0) return;
   if (S.marks.size || S.arrows.length) { S.marks.clear(); S.arrows = []; render(); }
-  if (S.tab === 'free') { startDrag(e, { kind: 'free', from: sq, p: S.free.b[sq] }); return; }
+  if (S.tab === 'free') { freeDown(e, sq); return; }
   playDown(e, sq);
 });
 function playDown(e, sq) {
@@ -1061,9 +1073,15 @@ window.addEventListener('pointerup', e => {
   }
   if (d.kind === 'free') {
     const f = S.free;
-    if (d.moved && d.p) { if (to !== d.from) { f.b[d.from] = 0; if (to >= 0) f.b[to] = d.p; freeEdited(); } else render(); return; }
+    if (d.moved && d.p) {
+      if (to === d.from) { render(); return; }
+      // Dropped on one of its legal-move dots: play that move. Anywhere else: just put the piece there.
+      if (to >= 0 && S.sel === d.from && S.tg.has(to)) { freeMoveTo(d.from, to, false); return; }
+      f.b[d.from] = 0; if (to >= 0) f.b[to] = d.p; freeEdited(); return;
+    }
     if (!d.moved && f.tool) { const t = f.tool < 0 ? 0 : f.tool; f.b[d.from] = f.b[d.from] === t ? 0 : t; freeEdited(); return; }
-    render(); return;
+    if (!d.moved && d.wasSel) { S.sel = -1; S.tg = new Map(); render(); }
+    return;
   }
   if (d.moved) {
     if (to >= 0 && to !== d.from && S.tg.has(to)) {
@@ -1181,7 +1199,7 @@ function freeFen(side) {
   const f = S.free;
   if (side === undefined) side = f.side;
   const c = 'KQkq'.split('').filter(x => f.cast[x] && castleOk(f.b, x)).join('') || '-';
-  return `${placementOf(f.b)} ${side === WHITE ? 'w' : 'b'} ${c} - 0 1`;
+  return `${placementOf(f.b)} ${side === WHITE ? 'w' : 'b'} ${c} ${f.ep && side === f.side ? f.ep : '-'} 0 1`;
 }
 function boardProblem(b) {
   let wk = 0, bk = 0, edgeP = false;
@@ -1205,17 +1223,18 @@ function setFreeFromPos(pos) {
   const f = S.free;
   f.b = Int8Array.from(pos.b); f.side = pos.side;
   f.cast = { K: !!(pos.castle & 1), Q: !!(pos.castle & 2), k: !!(pos.castle & 4), q: !!(pos.castle & 8) };
+  f.ep = pos.ep >= 0 ? P.sqName(pos.ep) : '';
 }
-function stopFree() { const f = S.free; f.job++; f.busy = false; f.think = null; if (freeW) { freeW.terminate(); freeW = null; } }
+function stopFree() { const f = S.free; f.job++; f.busy = false; f.think = null; S.sel = -1; S.tg = new Map(); if (freeW) { freeW.terminate(); freeW = null; } }
 function freeEdited() {
   const f = S.free;
-  stopFree(); f.best = null; f.last = null; f.edited = true; f.err = ''; f.msg = '';
+  stopFree(); f.best = null; f.last = null; f.ep = ''; f.edited = true; f.err = ''; f.msg = '';
   save(); render(); pumpCoach();
 }
 function freeReset(pos) {
   const f = S.free;
   stopFree(); f.back = []; f.best = null; f.last = null; f.err = ''; f.msg = ''; f.resOk = false;
-  if (pos) setFreeFromPos(pos);
+  if (pos) setFreeFromPos(pos); else f.ep = '';
   save(); render(); pumpCoach();
 }
 function renderFree() {
@@ -1243,8 +1262,8 @@ function renderFree() {
   $('blackBottom').checked = f.imgFlip;
   drawShot();
 }
-$('goW').onclick = () => { S.free.side = WHITE; stopFree(); S.free.best = null; save(); render(); pumpCoach(); };
-$('goB').onclick = () => { S.free.side = BLACK; stopFree(); S.free.best = null; save(); render(); pumpCoach(); };
+$('goW').onclick = () => { S.free.side = WHITE; S.free.ep = ''; stopFree(); S.free.best = null; save(); render(); pumpCoach(); };
+$('goB').onclick = () => { S.free.side = BLACK; S.free.ep = ''; stopFree(); S.free.best = null; save(); render(); pumpCoach(); };
 function freeAnalyse() {
   const f = S.free, err = boardProblem(f.b) || sideProblem(f.side);
   if (err) { f.err = err; sound('illegal'); render(); return; }
@@ -1272,19 +1291,60 @@ $('moveIt').onclick = () => {
   if (!bm || !bm.uci || bm.fen !== freeFen()) return;
   const pos = new P.Position(freeFen()), m = pos.parseUci(bm.uci);
   if (!m) return;
-  f.back.push({ b: Int8Array.from(f.b), side: f.side, cast: Object.assign({}, f.cast), last: f.last });
-  const fl = (m >> 17) & 15;
+  freePlay(pos, m, true);
+  if (pos.legalMoves().length) freeAnalyse(); else freeAfter(pos);
+};
+/* Free board selection: a tapped piece shows its legal moves, as if it were its side's turn. If the position
+   isn't legal yet (a king missing, say), the dots follow how the piece moves, and playing one just moves it. */
+function freeTargets(from) {
+  const f = S.free, side = f.b[from] & 8, map = new Map();
+  if (!boardProblem(f.b) && !sideProblem(side)) {
+    const pos = new P.Position(freeFen(side));
+    for (const m of pos.legalMoves()) if ((m & 127) === from) map.set((m >> 7) & 127, !!((m >> 17) & 1));
+    return { map, legal: true };
+  }
+  return { map: preTargets(f.b, from, true), legal: false };
+}
+function freeDown(e, sq) {
+  if (!$('promo').hidden) return;
+  const f = S.free, p = f.b[sq];
+  if (f.tool) { startDrag(e, { kind: 'free', from: sq, p }); return; }
+  if (S.sel >= 0 && sq !== S.sel && S.tg.has(sq)) { freeMoveTo(S.sel, sq, true); return; }
+  if (!p) { if (S.sel >= 0) { S.sel = -1; S.tg = new Map(); render(); } return; }
+  const wasSel = S.sel === sq, t = freeTargets(sq);
+  S.sel = sq; S.tg = t.map; S.tgLegal = t.legal;
+  render();
+  startDrag(e, { kind: 'free', from: sq, p, wasSel });
+}
+function freeMoveTo(from, to, anim) {
+  const f = S.free;
+  if (!S.tgLegal) { f.b[to] = f.b[from]; f.b[from] = 0; freeEdited(); return; }
+  const side = f.b[from] & 8, pos = new P.Position(freeFen(side));
+  const cands = pos.legalMoves().filter(m => (m & 127) === from && ((m >> 7) & 127) === to);
+  if (!cands.length) { render(); return; }
+  if (cands.length === 1) { freePlay(pos, cands[0], anim); freeAfter(pos); }
+  else promoPick(cands, to, side, f.flip, m => { freePlay(pos, m, false); freeAfter(pos); });
+}
+/* A real move on the free board: castling moves the rook, the turn passes, Back takes it back. */
+function freePlay(pos, m, anim) {
+  const f = S.free, fl = (m >> 17) & 15;
+  stopFree();
+  f.back.push({ b: Int8Array.from(f.b), side: f.side, cast: Object.assign({}, f.cast), last: f.last, ep: f.ep });
   pos.make(m);
   setFreeFromPos(pos);
-  f.last = { from: m & 127, to: (m >> 7) & 127 }; f.best = null; f.resOk = false; f.msg = '';
+  f.last = { from: m & 127, to: (m >> 7) & 127 }; f.best = null; f.resOk = false; f.msg = ''; f.err = '';
+  S.anim = anim ? { from: m & 127, to: (m >> 7) & 127 } : null;
   sound(pos.inCheck() ? 'check' : (m >> 14) & 7 ? 'promote' : fl & 4 ? 'castle' : fl & 1 ? 'capture' : 'move');
   save();
-  if (pos.legalMoves().length) freeAnalyse(); else { f.msg = pos.inCheck() ? 'Checkmate.' : 'Stalemate.'; render(); pumpCoach(); }
-};
+}
+function freeAfter(pos) {
+  if (!pos.legalMoves().length) S.free.msg = pos.inCheck() ? 'Checkmate.' : 'Stalemate.';
+  render(); pumpCoach();
+}
 $('back').onclick = () => {
   const f = S.free, s = f.back.pop();
   if (!s) return;
-  stopFree(); f.b = s.b; f.side = s.side; f.cast = s.cast; f.last = s.last; f.best = null; f.msg = ''; f.err = '';
+  stopFree(); f.b = s.b; f.side = s.side; f.cast = s.cast; f.last = s.last; f.ep = s.ep || ''; f.best = null; f.msg = ''; f.err = '';
   sound('move'); save(); render(); pumpCoach();
 };
 $('castles').onchange = e => { const c = e.target.dataset.c; if (c) { S.free.cast[c] = e.target.checked; stopFree(); S.free.best = null; save(); render(); pumpCoach(); } };
@@ -1329,7 +1389,7 @@ function applyRead(res, drawn) {
     f.msg = "I couldn't find a chess board in that picture. Drag across the picture from one corner of the board to the other.";
     render(); return;
   }
-  f.box = res.box; f.imgFlip = res.flipped; f.flip = res.flipped;
+  f.box = res.box; f.imgFlip = res.flipped; f.flip = res.flipped; f.ep = '';
   f.b.fill(0);
   for (let i = 0; i < 64; i++) f.b[sqOfFlip(i, f.imgFlip)] = res.grid[i];
   f.cast = { K: true, Q: true, k: true, q: true };
@@ -1425,7 +1485,7 @@ $('whole').onclick = () => { S.free.whole = !S.free.whole; drawShot(); };
 $('blackBottom').onchange = e => {
   const f = S.free, nb = new Int8Array(128);
   for (let r = 0; r < 8; r++) for (let fl = 0; fl < 8; fl++) nb[(7 - r) * 16 + 7 - fl] = f.b[r * 16 + fl];
-  f.b = nb; f.imgFlip = e.target.checked; f.flip = f.imgFlip; f.last = null;
+  f.b = nb; f.imgFlip = e.target.checked; f.flip = f.imgFlip; f.last = null; f.ep = '';
   stopFree(); f.best = null; save(); render(); pumpCoach();
 };
 $('pick').onclick = () => $('file').click();
