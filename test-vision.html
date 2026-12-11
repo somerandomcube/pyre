@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Pyre vision test</title>
+<style>body{font:13px/1.4 monospace;background:#222;color:#eee}canvas{max-width:420px;border:1px solid #555;margin:4px}.bad{color:#f77}.ok{color:#7f7}</style></head>
+<body><div id="out"></div>
+<script src="engine.js"></script>
+<script src="pieces.js"></script>
+<script src="vision.js"></script>
+<script>
+const expand = fen => { const rows = fen.split('/'); const g = []; for (const r of rows) for (const ch of r) { if (/\d/.test(ch)) for (let i = 0; i < +ch; i++) g.push('.'); else g.push(ch); } return g; };
+const load = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
+window.showSil = async (file) => {
+  const im = await load('testimg/' + file + '?' + Date.now());
+  const res = await PyreVision.recognize(im);
+  const c = document.createElement('canvas'); c.width = c.height = 8 * 48; const x = c.getContext('2d');
+  x.drawImage(im, res.box.x, res.box.y, res.box.w, res.box.h, 0, 0, 384, 384);
+  const id = x.getImageData(0, 0, 384, 384);
+  res.squares.forEach((s, i) => { if (!s.occ) return; const r = i >> 3, cc = i % 8;
+    for (let p = 0; p < 48 * 48; p++) if (!s.sil[p]) { const k = ((r * 48 + (p / 48 | 0)) * 384 + cc * 48 + p % 48) * 4; id.data[k] = id.data[k] * 0.3 + 255 * 0.7; id.data[k + 1] *= 0.3; id.data[k + 2] *= 0.3; } });
+  x.putImageData(id, 0, 0);
+  document.body.prepend(c);
+  return res.squares.map((s, i) => s.occ ? 'abcdefgh'[i % 8] + (8 - (i >> 3)) + ' lum' + Math.round(s.lum) + ' h' + s.h.toFixed(2) + ' s' + s.sym.toFixed(2) : null).filter(Boolean);
+};
+window.extract = async (files) => {
+  const truth = await (await fetch('testimg/truth.json?' + Date.now())).json();
+  const acc = {}, cnt = {}, hs = {};
+  for (const t of truth.filter(t => files.includes(t.file))) {
+    const im = await load('testimg/' + t.file + '?' + Date.now());
+    const res = await PyreVision.recognize(im);
+    const f = expand(t.fen);
+    res.squares.forEach((sq, i) => {
+      const r = i >> 3, c = i & 7, j = t.flipped ? (7 - r) * 8 + 7 - c : i;
+      const ch = f[j]; if (ch === '.' || !sq.occ) return;
+      const ty = ' pnbrqk'.indexOf(ch.toLowerCase());
+      acc[ty] = acc[ty] || new Float32Array(256); cnt[ty] = (cnt[ty] || 0) + 1; hs[ty] = (hs[ty] || 0) + sq.h;
+      for (let k = 0; k < 256; k++) acc[ty][k] += sq.norm[k];
+    });
+  }
+  const out = { h: [], t: [] };
+  for (let ty = 1; ty <= 6; ty++) { out.h.push(+(hs[ty] / cnt[ty]).toFixed(3)); out.t.push(Array.from(acc[ty], v => Math.min(9, Math.round(9 * v / cnt[ty]))).join('')); }
+  return out;
+};
+window.runVision = async () => {
+  const truth = await (await fetch('testimg/truth.json?' + Date.now())).json();
+  const out = [];
+  for (const t of truth) {
+    const im = await load('testimg/' + t.file + '?' + Date.now());
+    const t0 = performance.now();
+    const res = await PyreVision.recognize(im);
+    const ms = Math.round(performance.now() - t0);
+    if (!res) { out.push({ file: t.file, error: 'no board' }); continue; }
+    const got = PyreVision.placement(res.grid, res.flipped), gotTrueFlip = PyreVision.placement(res.grid, t.flipped);
+    const a = expand(gotTrueFlip), b = expand(t.fen);
+    const wrong = [];
+    for (let i = 0; i < 64; i++) if (a[i] !== b[i]) wrong.push('abcdefgh'[i % 8] + (8 - (i >> 3)) + ':' + a[i] + '>' + b[i]);
+    out.push({ file: t.file, ms, set: res.pieceSet, fit: +res.fit.toFixed(3), box: Object.fromEntries(Object.entries(res.box).map(([k, v]) => [k, +v.toFixed(1)])), flipOk: res.flipped === t.flipped,
+      exact: got === t.fen, wrongSquares: wrong.length, wrong: wrong.join(' '),
+      clusters: res.clusters.map(k => `${' PNBRQK'[k.type]}x${k.members.length} h${k.h.toFixed(2)} s${k.sym.toFixed(2)} [${k.score.slice(1).map(v => v.toFixed(2)).join(',')}]`).join(' | ') });
+  }
+  window.VR = out;
+  document.getElementById('out').innerHTML = out.map(o => `<p class="${o.exact ? 'ok' : 'bad'}">${JSON.stringify(o)}</p>`).join('');
+  return out;
+};
+</script></body></html>
