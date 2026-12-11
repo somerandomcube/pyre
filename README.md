@@ -35,7 +35,11 @@ Serve the folder with any static server (CubeLab's `serve.py` on 5173 already do
   old and new boards). `testimg/` holds third-party screenshots and is not published (see `.gitignore`).
 - `test.html` + `test-worker.js` — harness: `runPerft()`, `runHash()`, `runSearch(fen, opts)`,
   `runMatch({a, b, nodes, parallel, jitter, reps})`, `summary(name, label)`. Drive it from the browser console.
-- `RESULTS.md` — every test run and what it showed.
+- `sf-match.html` — rating matches against Stockfish 19 held to fixed `UCI_Elo` strengths: `run(plan, {slots})`, `table()`.
+  It needs `sf/stockfish-19-single.js` and `.wasm` from the stockfish.js v19.0.2 release, which are not in the repo (GPL,
+  99 MB). Add `?sink=URL` to POST each finished game to a local receiver. Raw games: `sfmatch-results.jsonl`.
+- `RESULTS.md` — every test run and what it showed. Ratings against Stockfish at 3 s a move (CCRL Blitz engine scale,
+  not a human rating): Sober about 2605, Hot 2551, Wild 2344, Inferno 2142, each ±about 95 (64 games each).
 
 ## How the aggression works (engine.js, `STYLES`)
 - `attack`: weight on Pyre's own king attack (attackers on the king zone, broken shield, open files, pawn storm, safe checks).

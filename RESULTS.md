@@ -56,3 +56,34 @@ Sample sizes: 80 games gives roughly +-11% on the score (95%), so Hot's -26 Elo 
 
 Per-game counts depend on game length: Inferno's games are shorter because it loses them, which is why its
 offers-per-game is not above Wild's. Nothing here measures strength against people.
+
+## Round 6: rating against Stockfish (2026-12-11)
+Opponent: Stockfish 19 (stockfish.js v19.0.2, the full single-threaded WASM build, sha256 checked against the npm
+release) with `UCI_LimitStrength` and `UCI_Elo`. Stockfish's source (src/search.h) says these levels cover
+"CCRL Blitz Elo from 1320 to 3190, approximately", fitted against the Stash engine. With a rating set it searches four
+lines and picks its move at depth 1 + int(level), adding deliberate random weakness. 400 ms a move reached that depth
+on all but 1 of 18,312 moves, so more time would not have changed its play.
+
+Pyre used the page's bot settings (jitter 8, hash kept between moves) at 3.6 s a move instead of 3 s. With 8 games in
+parallel it searched about 0.85 M nodes/s instead of about 0.95 M alone, and the longer time brought it back to
+2.0–2.1 M nodes a move, about what 3 s alone gives. Openings: the first 16 lines from `test.html`, each with both
+colours, against two Stockfish levels per Pyre level, so 64 games a level. A game was adjudicated when both engines' scores
+agreed on 10+ pawns for three moves each; 400 plies counted as a draw. Ratings are maximum likelihood (logistic,
+400 scale) with a 95% likelihood interval. Page: `sf-match.html`; raw games, one JSON line each: `sfmatch-results.jsonl`.
+
+| level | vs lower SF | vs higher SF | rating | 95% range | gap to Sober |
+|---|---|---|---|---|---|
+| Sober | 2600: 13/32 (40.6%, +10 =6 -16) | 2850: 9.5/32 (29.7%, +7 =5 -20) | 2605 | 2509–2697 | — |
+| Hot | 2500: 19/32 (59.4%, +17 =4 -11) | 2800: 5.5/32 (17.2%, +3 =5 -24) | 2551 | 2455–2645 | -54 |
+| Wild | 2300: 17.5/32 (54.7%, +17 =1 -14) | 2600: 6.5/32 (20.3%, +6 =1 -25) | 2344 | 2248–2438 | -261 |
+| Inferno | 2200: 10/32 (31.2%, +9 =2 -21) | 2500: 7/32 (21.9%, +6 =2 -24) | 2142 | 2036–2242 | -463 |
+
+Before this, a bracketing run had Sober at 3.0 s (no time adjustment) score 8/8 against SF 1800, 7/8 against 2200 and 5/7 against 2600:
+a fit of 2699 (2479–2967) from 23 games, which agrees with the main result. The gaps to Sober agree with the engine-vs-Sober rounds
+(about -50, -240 and -360) except Inferno's, which came out about 100 lower here. Inferno lost to both of its opponents, so its fit is
+an extrapolation below 2200.
+
+What these numbers are not: a chess.com or FIDE rating, since engine lists and human lists are different pools with no
+reliable conversion; the 1 s and 8 s settings, which were not measured; and other devices, since the rating follows
+search speed and a phone searches much less.
+

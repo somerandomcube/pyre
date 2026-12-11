@@ -322,7 +322,7 @@ input[type=checkbox]{width:19px;height:19px;accent-color:var(--saf);margin:0}
     </div>
     <div>
       <h2>What testing showed</h2>
-      <table class="stack"><thead><tr><th>Level</th><th>Score vs Sober</th><th>Material offers a game</th><th>Offers taken a game</th></tr></thead><tbody id="results"></tbody></table>
+      <table class="stack"><thead><tr><th>Level</th><th>Rating vs Stockfish</th><th>Score vs Sober</th><th>Material offers a game</th><th>Offers taken a game</th></tr></thead><tbody id="results"></tbody></table>
       <p class="small" id="resultsNote"></p>
     </div>
     <div>
@@ -357,10 +357,11 @@ const LEVELS = [
   { id: 'inferno', name: 'Inferno', note: 'Throws pieces at the king and keeps going. Spectacular, and unsound against good defence.' },
 ];
 const MEASURED = {
-  sober: { pct: null, games: 0, offers: 3.1, taken: 1.2 },
-  hot: { pct: 43, games: 160, offers: 4.1, taken: 1.8 },
-  wild: { pct: 20, games: 80, offers: 5.1, taken: 2.3 },
-  inferno: { pct: 11, games: 80, offers: 4.9, taken: 2.4 },
+  // elo: rating against Stockfish 19's UCI_Elo levels at 3 s a move, 64 games each, with the 95% range (RESULTS.md, round 6)
+  sober: { pct: null, games: 0, offers: 3.1, taken: 1.2, elo: 2605, lo: 2509, hi: 2697 },
+  hot: { pct: 43, games: 160, offers: 4.1, taken: 1.8, elo: 2551, lo: 2455, hi: 2645 },
+  wild: { pct: 20, games: 80, offers: 5.1, taken: 2.3, elo: 2344, lo: 2248, hi: 2438 },
+  inferno: { pct: 11, games: 80, offers: 4.9, taken: 2.4, elo: 2142, lo: 2036, hi: 2242 },
 };
 const FL = (c1, c2, bg, s) => `<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="${bg}"/><g transform="translate(18 31) scale(${s}) translate(-18 -31)">` +
   `<path d="M18 4c1.2 5 7.5 7.6 7.5 15 0 5.4-3.4 10-7.5 10s-7.5-4.4-7.5-9.4c0-3.3 1.6-5.8 3.6-7.4-.2 2.6.8 4.4 2.4 5.2-.8-5.2.4-9.6 1.5-13.4z" fill="${c1}"/>` +
@@ -1170,7 +1171,7 @@ $('freeLevel').innerHTML = LEVELS.map(l => `<option value="${l.id}">${l.id === '
 function showLevel() {
   for (const b of $('levels').children) b.setAttribute('aria-pressed', String(b.dataset.l === S.level));
   const l = LEVELS.find(x => x.id === S.level), m = MEASURED[l.id];
-  $('levelNote').textContent = l.note + (m && m.pct !== null ? ` Scored ${m.pct}% against Sober, with ${m.offers} material offers a game (Sober makes ${MEASURED.sober.offers}).` : '');
+  $('levelNote').textContent = l.note + (m && m.elo ? ` Rated about ${m.elo} against Stockfish's levels (engine scale).` : '') + (m && m.pct !== null ? ` Scored ${m.pct}% against Sober, with ${m.offers} material offers a game (Sober makes ${MEASURED.sober.offers}).` : '');
 }
 $('levels').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.level = b.dataset.l; showLevel(); save(); render(); };
 $('freeLevel').onchange = e => { S.freeLevel = e.target.value; save(); stopAnalysis(); S.free.best = null; renderFree(); drawArrows(); autoAnalyse(); };
@@ -1593,10 +1594,10 @@ document.addEventListener('drop', e => {
 function results() {
   $('results').innerHTML = LEVELS.map(l => {
     const m = MEASURED[l.id];
-    return `<tr><td data-l="Level">${l.name}</td><td data-l="Score vs Sober">${m.pct === null ? 'baseline' : `${m.pct}% <span class="small">(${m.games} games)</span>`}</td>` +
+    return `<tr><td data-l="Level">${l.name}</td><td data-l="Rating vs Stockfish">${m.elo} <span class="small">(${m.lo}–${m.hi})</span></td><td data-l="Score vs Sober">${m.pct === null ? 'baseline' : `${m.pct}% <span class="small">(${m.games} games)</span>`}</td>` +
       `<td data-l="Offers a game">${m.offers}</td><td data-l="Taken a game">${m.taken}</td></tr>`;
   }).join('');
-  $('resultsNote').textContent = 'Engine against engine at 100,000 nodes a move (about 0.15 s), 40 openings played with both colours. An offer is a move that leaves at least 1.5 pawns of material to be taken. 80 games pin a score down to roughly ±11 points. Strength against people was not measured.';
+  $('resultsNote').textContent = 'Rating: 64 games per level at 3 s a move (a Ryzen 7 7700X) against Stockfish 19 held to fixed strengths. Those strengths are on the CCRL Blitz engine rating list, so this is an engine rating, not a chess.com or FIDE one; the range is 95% sure. A slower device searches less and plays weaker. Score vs Sober: engine against engine at 100,000 nodes a move (about 0.15 s), 40 openings played with both colours. An offer is a move that leaves at least 1.5 pawns of material to be taken. Strength against people was not measured.';
   $('legend').innerHTML = CLS_ORDER.map(k => `<li><i class="ci">${badgeSvg(k)}</i>${CLS[k].name}</li>`).join('') + `<li><i class="ci">${FLAME}</i>Sacrifice</li>`;
 }
 

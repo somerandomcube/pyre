@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Pyre vs Stockfish</title></head>
+<body style="font:13px/1.4 monospace;background:#151515;color:#ddd;margin:16px">
+<pre id="log">Pyre vs Stockfish rating matches. Not part of the site.
+Needs Stockfish's browser build in sf/: stockfish-19-single.js and stockfish-19-single.wasm
+(github.com/nmrugg/stockfish.js, release v19.0.2). Drive it from the console: run(plan, {slots}), table().</pre>
+<script src="engine.js"></script>
+<script>
+/* Each game: Pyre (a level, at the page's own settings: timeMs, jitter 8, TT kept between moves) against
+   Stockfish with UCI_LimitStrength + UCI_Elo. Both colours of every opening. Results are kept in localStorage. */
+const P = Pyre, WHITE = 0, KEY = 'pyre.sfmatch.v1';
+/* ?sink=URL also POSTs each finished game there as JSON (a local receiver that appends to a file). */
+const R = window.R = { results: JSON.parse(localStorage.getItem(KEY) || '[]'), errors: [], slots: [], run: null, sink: new URLSearchParams(location.search).get('sink') };
+const save = () => localStorage.setItem(KEY, JSON.stringify(R.results));
+const log = s => { document.getElementById('log').textContent += '\n' + s; };
+const OPENINGS = [
+  'e2e4 e7e5 g1f3 b8c6 f1c4 f8c5', 'e2e4 e7e5 g1f3 b8c6 f1b5 a7a6', 'e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6',
+  'e2e4 e7e6 d2d4 d7d5 b1c3 g8f6', 'e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4', 'd2d4 d7d5 c2c4 e7e6 b1c3 g8f6',
+  'd2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6', 'd2d4 g8f6 c2c4 e7e6 b1c3 f8b4', 'c2c4 e7e5 b1c3 g8f6 g2g3',
+  'e2e4 d7d5 e4d5 d8d5 b1c3 d5a5', 'e2e4 e7e5 f2f4 e5f4 g1f3', 'd2d4 d7d5 c2c4 c7c6 g1f3 g8f6',
+  'e2e4 g7g6 d2d4 f8g7 b1c3 d7d6', 'g1f3 d7d5 g2g3 g8f6 f1g2', 'e2e4 c7c5 b1c3 b8c6 g2g3',
+  'd2d4 f7f5 g2g3 g8f6 f1g2', 'e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f3 f6e4', 'e2e4 c7c5 g1f3 e7e6 d2d4 c5d4 f3d4 b8c6',
+  'd2d4 g8f6 c2c4 c7c5 d4d5 b7b5', 'e2e4 e7e5 g1f3 b8c6 d2d4 e5d4 f3d4',
+  'e2e4 e7e5 g1f3 b8c6 b1c3 g8f6', 'e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g7g6', 'd2d4 g8f6 c2c4 e7e6 g1f3 b7b6',
+  'e2e4 e7e6 d2d4 d7d5 e4e5 c7c5', 'e2e4 c7c6 d2d4 d7d5 e4e5 c8f5', 'd2d4 d7d5 c2c4 d5c4 e2e4',
+  'e2e4 g8f6 e4e5 f6d5 d2d4 d7d6', 'c2c4 c7c5 b1c3 b8c6 g2g3 g7g6', 'e2e4 e7e5 g1f3 d7d6 d2d4 g8f6',
+  'd2d4 g8f6 c2c4 g7g6 b1c3 d7d5', 'e2e4 c7c5 c2c3 g8f6 e4e5 f6d5', 'd2d4 g8f6 g1f3 e7e6 c1g5',
+  'e2e4 e7e5 g1f3 b8c6 f1c4 g8f6', 'e2e4 b7b6 d2d4 c8b7', 'b2b3 e7e5 c1b2 b8c6', 'e2e4 c7c5 g1f3 d7d6 f1b5',
+  'd2d4 e7e6 c2c4 f8b4', 'e2e4 e7e5 b1c3 g8f6 f2f4', 'd2d4 d7d5 g1f3 g8f6 c1f4', 'c2c4 g8f6 b1c3 e7e5 g1f3 b8c6',
+].map(s => s.split(' '));
+
+/* Stockfish's UCI_Elo -> skill level, from its src/search.h. It picks its move from a 4-line search at depth 1 + int(level). */
+const sfLevel = elo => { const e = (elo - 1320) / 1870; return Math.min(19, Math.max(0, ((37.2473 * e - 40.8525) * e + 22.2943) * e - 0.311438)); };
+
+class SF {
+  constructor() {
+    this.w = new Worker('sf/stockfish-19-single.js'); this.waiters = []; this.onLine = null;
+    this.w.onmessage = e => this.line(String(e.data));
+    this.w.onerror = e => R.errors.push('stockfish: ' + (e.message || e));
+  }
+  line(l) { if (this.onLine) this.onLine(l); const i = this.waiters.findIndex(w => l.startsWith(w.p)); if (i >= 0) this.waiters.splice(i, 1)[0].res(l); }
+  cmd(s) { this.w.postMessage(s); }
+  wait(p) { return new Promise(res => this.waiters.push({ p, res })); }
+  async init() { this.cmd('uci'); this.id = await this.wait('id name'); await this.wait('uciok'); this.cmd('setoption name UCI_LimitStrength value true'); this.cmd('isready'); await this.wait('readyok'); }
+  async newGame(elo) { this.cmd('ucinewgame'); this.cmd('setoption name UCI_Elo value ' + elo); this.cmd('isready'); await this.wait('readyok'); }
+  async go(moves, ms) {
+    let score = 0, depth = 0;
+    this.onLine = l => {
+      if (!l.startsWith('info ') || l.includes(' currmove ')) return;
+      const mp = / multipv (\d+)/.exec(l); if (mp && mp[1] !== '1') return;
+      const d = / depth (\d+)/.exec(l), s = / score (cp|mate) (-?\d+)/.exec(l);
+      if (!d || !s) return;
+      depth = +d[1]; score = s[1] === 'cp' ? +s[2] : (+s[2] > 0 ? 30000 - +s[2] : -30000 - +s[2]);
+    };
+    this.cmd('position startpos' + (moves.length ? ' moves ' + moves.join(' ') : ''));
+    this.cmd('go movetime ' + ms);
+    const b = await this.wait('bestmove');
+    this.onLine = null;
+    return { move: b.split(' ')[1], score, depth };
+  }
+}
+class PW {
+  constructor() { this.w = new Worker('engine.js?v=' + Date.now()); this.id = 0; this.w.onerror = e => R.errors.push('pyre: ' + (e.message || e)); }
+  go(moves, opts) {
+    const id = ++this.id;
+    return new Promise(res => {
+      this.w.onmessage = e => { if (e.data.id === id && e.data.type === 'best') res(e.data.res); };
+      this.w.postMessage({ cmd: 'go', id, fen: P.START_FEN, moves, opts });
+    });
+  }
+  clear() { this.w.postMessage({ cmd: 'clear' }); }
+}
+
+async function playGame(slot, g) {
+  const pos = new P.Position(P.START_FEN), moves = [];
+  for (const u of g.opening) { const m = pos.parseUci(u); if (!m) return { error: 'bad opening move ' + u }; pos.make(m); moves.push(u); }
+  await slot.sf.newGame(g.elo); slot.pw.clear();
+  const need = 1 + Math.floor(sfLevel(g.elo)), wp = [];
+  const st = { pyreMs: 0, pyreNodes: 0, pyreMoves: 0, sfMoves: 0, sfDepth: 0, sfShallow: 0 };
+  let result = null, reason = null;
+  for (;;) {
+    const s = pos.status();
+    if (s) { result = s === 'checkmate' ? (pos.side === WHITE ? '0-1' : '1-0') : '1/2-1/2'; reason = s; break; }
+    if (moves.length >= 400) { result = '1/2-1/2'; reason = 'ply limit'; break; }
+    const white = pos.side === WHITE, pyre = white === g.pyreWhite;
+    let u, sc;
+    if (pyre) {
+      const r = await slot.pw.go(moves, { timeMs: g.ms, style: g.style, jitter: 8 });
+      u = r.move; sc = r.score; st.pyreMs += r.ms; st.pyreNodes += r.nodes; st.pyreMoves++;
+    } else {
+      const r = await slot.sf.go(moves, g.sfMs);
+      u = r.move; sc = r.score; st.sfMoves++; st.sfDepth += r.depth; if (r.depth < need) st.sfShallow++;
+    }
+    const m = u && pos.parseUci(u);
+    if (!m) return { error: `${pyre ? 'pyre' : 'stockfish'} gave ${u} at ${pos.fen()}` };
+    pos.make(m); moves.push(u);
+    wp.push(white ? sc : -sc);
+    /* Both engines agree on 10+ pawns for three moves each. */
+    if (wp.length >= 6) {
+      const l = wp.slice(-6);
+      if (l.every(x => x >= 1000)) { result = '1-0'; reason = 'adjudicated'; break; }
+      if (l.every(x => x <= -1000)) { result = '0-1'; reason = 'adjudicated'; break; }
+    }
+  }
+  const score = result === '1/2-1/2' ? 0.5 : (result === '1-0') === g.pyreWhite ? 1 : 0;
+  return { tag: g.tag, style: g.style, elo: g.elo, ms: g.ms, sfMs: g.sfMs, opening: g.oi, pyreWhite: g.pyreWhite, result, reason, score, plies: moves.length, moves: moves.join(' '), st, at: Date.now() };
+}
+
+/* plan: [{ style, elo, openings, ms = 3000, sfMs = 300, offset = 0, tag }] — each opening with both colours. */
+window.run = (plan, o = {}) => {
+  const games = [], n = Math.max(...plan.map(p => p.openings));
+  for (let i = 0; i < n; i++) for (const p of plan) if (i < p.openings) for (const pyreWhite of [true, false]) {
+    const oi = (i + (p.offset || 0)) % OPENINGS.length;
+    games.push({ tag: p.tag || 'main', style: p.style, elo: p.elo, ms: p.ms || 3000, sfMs: p.sfMs || 300, opening: OPENINGS[oi], oi, pyreWhite });
+  }
+  const M = R.run = { plan, total: games.length, next: 0, done: 0, started: Date.now(), stop: false };
+  log(`run: ${games.length} games on ${o.slots || 8} slots`);
+  for (let k = 0; k < (o.slots || 8); k++) slotLoop(k, games, M);
+  return games.length;
+};
+async function slotLoop(k, games, M) {
+  const slot = R.slots[k] || (R.slots[k] = { sf: new SF(), pw: new PW() });
+  if (!slot.ready) slot.ready = slot.sf.init();
+  await slot.ready;
+  while (M.next < games.length && !M.stop) {
+    const g = games[M.next++];
+    let res;
+    try { res = await playGame(slot, g); } catch (e) { res = { error: String(e && e.stack || e) }; }
+    M.done++;
+    if (res.error) { R.errors.push(res.error); log('error: ' + res.error); continue; }
+    R.results.push(res); save();
+    if (R.sink) fetch(R.sink, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(res) }).catch(() => {});
+    log(`${M.done}/${M.total} ${res.style} vs SF ${res.elo} (${res.pyreWhite ? 'Pyre white' : 'Pyre black'}, opening ${res.opening}): ${res.result} ${res.reason}, ${res.plies} plies`);
+  }
+}
+
+/* Maximum-likelihood rating against Stockfish's UCI_Elo levels, with a 95% likelihood interval. */
+function fit(rs) {
+  const ll = r => rs.reduce((a, g) => { const p = 1 / (1 + Math.pow(10, (g.elo - r) / 400)); return a + g.score * Math.log(p) + (1 - g.score) * Math.log(1 - p); }, 0);
+  let best = 0, bl = -Infinity;
+  for (let r = 0; r <= 3600; r++) { const v = ll(r); if (v > bl) { bl = v; best = r; } }
+  let lo = best, hi = best;
+  while (lo > 0 && ll(lo) > bl - 1.92) lo--;
+  while (hi < 3600 && ll(hi) > bl - 1.92) hi++;
+  return { elo: best, lo, hi };
+}
+window.table = (filter = () => true) => {
+  const rs = R.results.filter(filter), by = {}, out = [];
+  for (const g of rs) (by[g.style + ' ' + g.ms + 'ms vs ' + g.elo] = by[g.style + ' ' + g.ms + 'ms vs ' + g.elo] || []).push(g);
+  for (const [k, a] of Object.entries(by)) {
+    const pts = a.reduce((s, g) => s + g.score, 0), w = a.filter(g => g.score === 1).length, d = a.filter(g => g.score === 0.5).length;
+    const nodes = a.reduce((s, g) => s + g.st.pyreNodes, 0), ms = a.reduce((s, g) => s + g.st.pyreMs, 0), mv = a.reduce((s, g) => s + g.st.pyreMoves, 0);
+    const reasons = {}; a.forEach(g => reasons[g.reason] = (reasons[g.reason] || 0) + 1);
+    out.push({ k, games: a.length, pct: +(100 * pts / a.length).toFixed(1), w, d, l: a.length - w - d, plies: Math.round(a.reduce((s, g) => s + g.plies, 0) / a.length),
+      pyreSecPerMove: +(ms / mv / 1000).toFixed(2), knps: Math.round(nodes / ms), sfShallow: a.reduce((s, g) => s + g.st.sfShallow, 0), sfDepth: +(a.reduce((s, g) => s + g.st.sfDepth, 0) / a.reduce((s, g) => s + g.st.sfMoves, 0)).toFixed(1), reasons });
+  }
+  const fits = {};
+  for (const s of new Set(rs.map(g => g.style + ' ' + g.ms + 'ms'))) fits[s] = fit(rs.filter(g => g.style + ' ' + g.ms + 'ms' === s));
+  return { rows: out, fits, errors: R.errors.length, run: R.run && { done: R.run.done, total: R.run.total, minutes: +((Date.now() - R.run.started) / 60000).toFixed(1) } };
+};
+</script>
+</body></html>
