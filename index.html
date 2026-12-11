@@ -279,10 +279,7 @@ input[type=checkbox]{width:19px;height:19px;accent-color:var(--saf);margin:0}
       <div id="freeMoves" class="fmoves" aria-label="Moves played on the free board"></div>
       <p id="freeMsg" aria-live="polite"></p>
       <p id="freeErr" class="err" aria-live="polite"></p>
-      <div class="box">
-        <label class="row">The side to move is played by <select id="mover"><option value="pyre">Pyre</option><option value="you">you</option></select></label>
-        <button class="go" id="playHere">Play this position against Pyre</button>
-      </div>
+      <button class="go" id="playHere">Play this position against Pyre</button>
       <section class="box">
         <h2 style="margin:0">From a screenshot</h2>
         <div class="drop" id="drop">
@@ -430,10 +427,10 @@ function newFree(fen, flip) {
   let t;
   try { t = new P.Position(fen || P.START_FEN); } catch (e) { t = new P.Position(); }
   return { b: Int8Array.from(t.b), side: t.side, cast: { K: !!(t.castle & 1), Q: !!(t.castle & 2), k: !!(t.castle & 4), q: !!(t.castle & 8) },
-    ep: t.ep >= 0 ? P.sqName(t.ep) : '', flip: !!flip, back: [], moves: [], auto: true, anFen: '', best: null, think: null, busy: false, job: 0, msg: '', err: '', tool: 0, mover: 'pyre', last: null,
+    ep: t.ep >= 0 ? P.sqName(t.ep) : '', flip: !!flip, back: [], moves: [], auto: true, anFen: '', best: null, think: null, busy: false, job: 0, msg: '', err: '', tool: 0, last: null,
     img: null, url: null, res: null, resOk: false, imgFlip: false, box: null, whole: false, k: 1, view: null, d0: null, drawing: null, edited: false };
 }
-const S = { tab: 'play', pos: new P.Position(), start: P.START_FEN, hist: [], pyre: BLACK, level: 'hot', freeLevel: 'sober', time: 3000, flip: false,
+const S = { tab: 'play', pos: new P.Position(), start: P.START_FEN, hist: [], pyre: BLACK, level: 'inferno', freeLevel: 'inferno', time: 3000, flip: false,
   mode: 'play', busy: false, sel: -1, tg: new Map(), legal: [], job: 0, over: null, overText: '', anim: null, drag: null, rdrag: null,
   pyreEval: null, view: null, premove: null, marks: new Map(), arrows: [], sound: true, quiet: false, popKey: '', free: newFree() };
 const AN = new Map();   // fen -> sober analysis {score, mate, best, second, secondMate, depth, legalN, final}
@@ -443,11 +440,12 @@ const mkWorker = () => new Worker('engine.js');
 function load() {
   let d = {};
   try { d = JSON.parse(localStorage.getItem('pyre.v1')) || {}; } catch (e) {}
-  if (LEVELS.some(l => l.id === d.level)) S.level = d.level;
+  // Saves from before Inferno became the default (dv 2) carry the old defaults, so they are not restored
+  if (d.dv >= 2 && LEVELS.some(l => l.id === d.level)) S.level = d.level;
   if ([1000, 3000, 8000].includes(d.time)) S.time = d.time;
   if (d.sound === false) S.sound = false;
-  if (LEVELS.some(l => l.id === d.freeLevel)) S.freeLevel = d.freeLevel;
-  if (d.free && d.free.fen) { S.free = newFree(d.free.fen, d.free.flip); if (d.free.mover === 'you') S.free.mover = 'you'; if (d.free.auto === false) S.free.auto = false; }
+  if (d.dv >= 2 && LEVELS.some(l => l.id === d.freeLevel)) S.freeLevel = d.freeLevel;
+  if (d.free && d.free.fen) { S.free = newFree(d.free.fen, d.free.flip); if (d.free.auto === false) S.free.auto = false; }
   try {
     if (d.game) {
       const pos = new P.Position(d.game.start);
@@ -464,7 +462,7 @@ function load() {
 function save() {
   const game = { start: S.start, pyre: S.pyre, flip: S.flip,
     moves: S.hist.map(h => ({ uci: h.uci, san: h.san, by: h.by, sac: h.sac, taken: h.taken, bal: h.bal, score: h.score, cls: h.cls || null, acc: h.acc })) };
-  try { localStorage.setItem('pyre.v1', JSON.stringify({ level: S.level, freeLevel: S.freeLevel, time: S.time, sound: S.sound, game, free: { fen: freeFen(), flip: S.free.flip, mover: S.free.mover, auto: S.free.auto } })); } catch (e) {}
+  try { localStorage.setItem('pyre.v1', JSON.stringify({ dv: 2, level: S.level, freeLevel: S.freeLevel, time: S.time, sound: S.sound, game, free: { fen: freeFen(), flip: S.free.flip, auto: S.free.auto } })); } catch (e) {}
 }
 
 // ---------- helpers ----------
@@ -1329,7 +1327,6 @@ function renderFree() {
   $('freeMoves').innerHTML = freeMovesHtml();
   $('freeMsg').textContent = f.msg;
   for (const cb of $('castles').querySelectorAll('input')) { const ok = castleOk(f.b, cb.dataset.c); cb.disabled = !ok; cb.checked = ok && f.cast[cb.dataset.c]; }
-  $('mover').value = f.mover;
   if (document.activeElement !== $('fenIn')) $('fenIn').value = fen;
   $('bbRow').hidden = !f.img;
   $('blackBottom').checked = f.imgFlip;
@@ -1433,7 +1430,6 @@ $('back').onclick = () => {
   sound('move'); freeRefresh();
 };
 $('castles').onchange = e => { const c = e.target.dataset.c, f = S.free; if (c) { f.cast[c] = e.target.checked; f.moves = []; f.back = []; f.last = null; stopFree(); f.best = null; freeRefresh(); } };
-$('mover').onchange = e => { S.free.mover = e.target.value; save(); };
 $('fStart').onclick = () => freeReset(new P.Position());
 $('fEmpty').onclick = () => { S.free.b.fill(0); freeReset(null); };
 $('fKings').onclick = () => { const b = S.free.b; b.fill(0); b[4] = 6; b[116] = 14; S.free.side = WHITE; freeReset(null); };
@@ -1458,7 +1454,7 @@ $('playHere').onclick = () => {
     V.learn(f.res, g);
     f.resOk = false;
   }
-  const fen = freeFen(), pyre = f.mover === 'pyre' ? f.side : f.side ^ 8;
+  const fen = freeFen(), pyre = f.side;   // Pyre always plays the side to move
   stopAnalysis(); S.tab = 'play';
   newGame(pyre, fen);
 };

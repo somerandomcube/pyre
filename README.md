@@ -11,15 +11,15 @@ Serve the folder with any static server (CubeLab's `serve.py` on 5173 already do
 - `index.html` — the board, handled like the big chess sites: drag or click, legal-move dots, premoves,
   right-click marks and right-drag arrows (Shift/Ctrl/Alt colours), promotion column, synthesised move sounds,
   player bars with captured pieces, eval bar with a number, move list with figurines and ←/→ stepping.
-  Play tab: four recklessness levels, take back, switch sides, "Watch Pyre vs Sober", Copy PGN/FEN.
+  Play tab: four recklessness levels (Inferno by default), take back, switch sides, "Watch Pyre vs Sober", Copy PGN/FEN.
   Move grading: a sober worker searches every position (~0.7 s, then ~0.3 s with the best move excluded via
   `opts.exclude`) and grades each move by lost winning chances (Brilliant, Great, Best, Excellent, Good, Book,
   Forced, Inaccuracy, Mistake, Miss, Blunder), with a game review and lichess-formula accuracy.
   Sacrifices (1.5 pawns or more offered) get a flame. Free board tab: tap a piece to see its legal moves and play one from its dots (castling,
   en passant, promotion; the turn passes), drag any piece anywhere else, trays to drag new pieces in,
-  continuous analysis (starts by itself on every new position, up to 60 s; Sober by default), moves played there
+  continuous analysis (starts by itself on every new position, up to 60 s; Inferno by default, Sober for plain analysis), moves played there
   graded like in Play with Book judged by position (so transpositions count), side to move, castling, Engine on/off, Move (plays the current best) / Back, rotate, kings only, FEN load/copy,
-  screenshot import, "Play this position against Pyre".
+  screenshot import, "Play this position against Pyre" (Pyre takes the side to move).
 - `pieces.js` — Pyre's own piece set (original SVG drawings, shading from two gradients; colours from the page CSS).
 - `vision.js` — screenshot reader (`window.PyreVision`). `recognize(img)` finds the board from the checkerboard's
   alternating edges, cuts each square's piece out against that square's own colour (corner coordinates printed in the
