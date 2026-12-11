@@ -19,7 +19,7 @@ Serve the folder with any static server (CubeLab's `serve.py` on 5173 already do
   en passant, promotion; the turn passes), drag any piece anywhere else, trays to drag new pieces in,
   continuous analysis (starts by itself on every new position, up to 60 s; Inferno by default, Sober for plain analysis), moves played there
   graded like in Play with Book judged by position (so transpositions count), side to move, castling, Engine on/off, Move (plays the current best) / Back, rotate, kings only, FEN load/copy,
-  screenshot import, "Play this position against Pyre" (Pyre takes the side to move).
+  screenshot import (fixes are learned from the first move played on an imported position).
 - `pieces.js` — Pyre's own piece set (original SVG drawings, shading from two gradients; colours from the page CSS).
 - `vision.js` — screenshot reader (`window.PyreVision`). `recognize(img)` finds the board from the checkerboard's
   alternating edges, cuts each square's piece out against that square's own colour (corner coordinates printed in the

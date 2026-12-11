@@ -270,7 +270,7 @@ input[type=checkbox]{width:19px;height:19px;accent-color:var(--saf);margin:0}
       </ul>
     </div>
     <div class="pane" id="tabFree" role="tabpanel" aria-labelledby="tabFreeBtn" hidden>
-      <p class="small" style="margin:0">Tap a piece to see its legal moves, then tap or drop on a dot to play one (the turn passes; Back takes it back). Drag a piece anywhere else to just put it there, or off the board to take it away. Drag new pieces in from the trays, or tap one and then tap squares.</p>
+      <div class="row"><button id="fStart">Start position</button><button id="fEmpty">Empty board</button><button id="fKings">Kings only</button><button id="fGame">Game position</button><button id="fRotate">Rotate board</button></div>
       <div class="seg2" role="group" aria-label="Side to move"><button id="goW" aria-pressed="true">White to move</button><button id="goB" aria-pressed="false">Black to move</button></div>
       <div class="fact"><button class="go" id="auto" aria-pressed="true">Engine on</button><button id="back">← Back</button><button id="moveIt">Move →</button></div>
       <label class="row small">Engine <select id="freeLevel"></select></label>
@@ -279,7 +279,6 @@ input[type=checkbox]{width:19px;height:19px;accent-color:var(--saf);margin:0}
       <div id="freeMoves" class="fmoves" aria-label="Moves played on the free board"></div>
       <p id="freeMsg" aria-live="polite"></p>
       <p id="freeErr" class="err" aria-live="polite"></p>
-      <button class="go" id="playHere">Play this position against Pyre</button>
       <section class="box">
         <h2 style="margin:0">From a screenshot</h2>
         <div class="drop" id="drop">
@@ -295,8 +294,8 @@ input[type=checkbox]{width:19px;height:19px;accent-color:var(--saf);margin:0}
       <fieldset class="checks" id="castles"><legend>Castling still allowed</legend>
         <label><input type="checkbox" data-c="K"> White O-O</label><label><input type="checkbox" data-c="Q"> White O-O-O</label>
         <label><input type="checkbox" data-c="k"> Black O-O</label><label><input type="checkbox" data-c="q"> Black O-O-O</label></fieldset>
-      <div class="row"><button id="fStart">Start position</button><button id="fEmpty">Empty board</button><button id="fKings">Kings only</button><button id="fGame">Game position</button><button id="fRotate">Rotate board</button></div>
       <form class="fen" id="fenForm"><input id="fenIn" aria-label="FEN of the free board" autocomplete="off" spellcheck="false"><button>Load</button><button type="button" id="fenCopy">Copy</button></form>
+      <p class="small" style="margin:0">Tap a piece to see its legal moves, then tap or drop on a dot to play one (the turn passes; Back takes it back). Drag a piece anywhere else to just put it there, or off the board to take it away. Drag new pieces in from the trays, or tap one and then tap squares.</p>
     </div>
   </aside>
 </main>
@@ -326,7 +325,7 @@ input[type=checkbox]{width:19px;height:19px;accent-color:var(--saf);margin:0}
       <h2>Free board and screenshots</h2>
       <ul>
         <li>The Free board ignores the rules while you set up: any piece, any square. Tap a piece to see its legal moves, and play one from its dots. The engine you pick starts on every new position by itself and keeps searching for up to a minute; Move plays its choice and Back takes it back. Moves played there are graded too, Book included.</li>
-        <li>The screenshot reader finds the board from its grid lines and reads each square. It knows the default pieces of lichess and chess.com, and Pyre's own, best: on 13 test screenshots it got 828 of 832 squares right (some of those pictures were also used to build what it knows). Other piece sets are guessed from their shapes, so check them; fixes you make are remembered in this browser.</li>
+        <li>The screenshot reader finds the board from its grid lines and reads each square. It knows the default pieces of lichess and chess.com, and Pyre's own, best: on 13 test screenshots it got 828 of 832 squares right (some of those pictures were also used to build what it knows). Other piece sets are guessed from their shapes, so check them; fixes you make are remembered in this browser once you play a move from the position.</li>
         <li>Pictures never leave your device.</li>
       </ul>
     </div>
@@ -1308,7 +1307,6 @@ function renderFree() {
   $('goW').setAttribute('aria-pressed', String(f.side === WHITE)); $('goB').setAttribute('aria-pressed', String(f.side === BLACK));
   const bad = boardProblem(f.b), sp = bad || sideProblem(f.side);
   $('freeErr').textContent = f.err || sp;
-  $('playHere').disabled = !!sp;
   $('auto').setAttribute('aria-pressed', String(f.auto)); $('auto').textContent = f.auto ? 'Engine on' : 'Engine off';
   const bm = f.best || f.think, fen = freeFen(), live = bm && bm.uci && bm.fen === fen;
   $('moveIt').disabled = !live; $('back').disabled = !f.back.length;
@@ -1406,6 +1404,7 @@ function freeMoveTo(from, to, anim) {
 function freePlay(pos, m, anim) {
   const f = S.free, fl = (m >> 17) & 15;
   stopFree();
+  learnShot();
   const rec = { m, uci: pos.uci(m), san: pos.san(m), side: pos.side, sac: P.sacAmount(pos, m), before: freeFen(pos.side) };
   f.back.push({ b: Int8Array.from(f.b), side: f.side, cast: Object.assign({}, f.cast), last: f.last, ep: f.ep });
   pos.make(m);
@@ -1445,19 +1444,16 @@ $('fenForm').onsubmit = e => {
   } catch (err) { S.free.err = 'That FEN could not be read.'; renderFree(); }
 };
 $('fenCopy').onclick = () => copy(freeFen(), $('freeMsg'));
-$('playHere').onclick = () => {
-  const f = S.free, err = boardProblem(f.b) || sideProblem(f.side);
-  if (err) { f.err = err; render(); return; }
-  if (f.res && f.resOk && (f.edited || !f.res.pieceSet)) {
-    const g = new Int8Array(64);
-    for (let i = 0; i < 64; i++) g[i] = f.b[sqOfFlip(i, f.imgFlip)];
-    V.learn(f.res, g);
-    f.resOk = false;
-  }
-  const fen = freeFen(), pyre = f.side;   // Pyre always plays the side to move
-  stopAnalysis(); S.tab = 'play';
-  newGame(pyre, fen);
-};
+/* The first move played from a screenshot's position confirms what is on the board: if the reader needed fixes
+   (or didn't know the piece set), it learns the pieces from it. */
+function learnShot() {
+  const f = S.free;
+  if (!f.res || !f.resOk || !(f.edited || !f.res.pieceSet)) return;
+  const g = new Int8Array(64);
+  for (let i = 0; i < 64; i++) g[i] = f.b[sqOfFlip(i, f.imgFlip)];
+  V.learn(f.res, g);
+  f.resOk = false;
+}
 
 // ---------- screenshots ----------
 const sqOfFlip = (i, flip) => { const row = i >> 3, col = i & 7, r = flip ? row : 7 - row, fl = flip ? 7 - col : col; return r * 16 + fl; };
